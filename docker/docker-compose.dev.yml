@@ -1,0 +1,69 @@
+version: "3.9"
+
+# Development overrides — use with:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+services:
+  # ── Backend (FastAPI) — hot reload + debug port ────────────────
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: dev                          # multi-stage: use dev target if available
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    volumes:
+      - ../backend:/app                    # hot-reload source
+      - /app/.venv                         # keep container venv isolated
+    ports:
+      - "8000:8000"
+      - "5678:5678"                        # debugpy remote debug port
+    environment:
+      DEBUG: "true"
+      LOG_LEVEL: debug
+
+  # ── Frontend (Next.js) — hot reload + debug port ───────────────
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      target: dev
+    command: ["npm", "run", "dev"]
+    volumes:
+      - ../frontend:/app                   # hot-reload source
+      - /app/node_modules                  # keep container node_modules isolated
+      - /app/.next                         # keep build cache in container
+    ports:
+      - "3000:3000"
+      - "9229:9229"                        # Node.js inspector debug port
+    environment:
+      NODE_ENV: development
+      WATCHPACK_POLLING: "true"            # reliable file watching inside Docker
+
+  # ── ARQ Worker — hot reload ────────────────────────────────────
+  worker:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: dev
+    command: ["watchfiles", "arq app.worker.WorkerSettings", "/app"]
+    volumes:
+      - ../backend:/app
+      - /app/.venv
+    environment:
+      DEBUG: "true"
+      LOG_LEVEL: debug
+
+  # ── Postgres — expose for local tooling ────────────────────────
+  postgres:
+    ports:
+      - "5432:5432"
+
+  # ── Redis — expose for local tooling ───────────────────────────
+  redis:
+    ports:
+      - "6379:6379"
+
+  # ── Nginx — disabled in dev (access services directly) ────────
+  nginx:
+    profiles:
+      - disabled                           # service won't start unless profile is explicitly activated
